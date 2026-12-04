@@ -34,7 +34,7 @@ import reactor.core.publisher.Flux;
 @Tag(
     name = "AI Assistant",
     description =
-        "Endpoints for ThompBui Estates AI Consultant with PostgreSQL persistent chat memory")
+        "Endpoints for ThompBui Estates AI Consultant with PostgreSQL persistent chat memory and Tool Calling")
 public class ChatController {
 
   private final AiChatService aiChatService;
@@ -44,21 +44,23 @@ public class ChatController {
   @Operation(
       summary = "Chat with AI Assistant (POST)",
       description =
-          "Sends a message and retains conversation context in PostgreSQL. Automatically resolves conversationId via explicit param -> JWT userId -> cookie -> new UUID.")
+          "Sends a message, invokes live database tools when needed, and retains conversation context in PostgreSQL.")
   public ApiResponse<ChatResponse> chatPost(
       @RequestBody @Valid ChatRequest request,
       HttpServletRequest httpRequest,
       HttpServletResponse httpResponse) {
     String resolvedId =
         conversationIdResolver.resolve(request.conversationId(), httpRequest, httpResponse);
-    return ApiResponse.success(aiChatService.chat(resolvedId, request.message()));
+    String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
+    return ApiResponse.success(
+        aiChatService.chat(resolvedId, authenticatedUserId, request.message()));
   }
 
   @GetMapping("/chat")
   @Operation(
       summary = "Chat with AI Assistant (GET)",
       description =
-          "Quick query-param endpoint to chat and retain context in PostgreSQL with automatic conversationId resolution.")
+          "Quick query-param endpoint to chat with live tool calling and persistent PostgreSQL memory.")
   public ApiResponse<ChatResponse> chatGet(
       @RequestParam(defaultValue = "ThompBui Estates có những loại hình bất động sản nào?")
           String message,
@@ -68,14 +70,15 @@ public class ChatController {
       HttpServletRequest httpRequest,
       HttpServletResponse httpResponse) {
     String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
-    return ApiResponse.success(aiChatService.chat(resolvedId, message));
+    String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
+    return ApiResponse.success(aiChatService.chat(resolvedId, authenticatedUserId, message));
   }
 
   @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   @Operation(
       summary = "Stream AI Assistant response (SSE)",
       description =
-          "Streams tokens in real time while saving conversation history to PostgreSQL. Returns resolved conversationId in X-Conversation-Id header and Set-Cookie.")
+          "Streams tokens in real time with tool calling and saves conversation history to PostgreSQL.")
   public Flux<String> stream(
       @RequestParam(defaultValue = "Giới thiệu ngắn gọn về sàn bất động sản ThompBui Estates")
           String message,
@@ -85,8 +88,9 @@ public class ChatController {
       HttpServletRequest httpRequest,
       HttpServletResponse httpResponse) {
     String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
+    String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
     httpResponse.setHeader("X-Conversation-Id", resolvedId);
-    return aiChatService.streamChat(resolvedId, message);
+    return aiChatService.streamChat(resolvedId, authenticatedUserId, message);
   }
 
   @GetMapping("/conversations/current/messages")

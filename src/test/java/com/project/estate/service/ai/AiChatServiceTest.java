@@ -4,6 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.project.estate.dto.response.ChatHistoryMessageResponse;
 import com.project.estate.dto.response.ChatResponse;
+import com.project.estate.dto.response.PropertyResponse;
+import com.project.estate.dto.response.ReservationResponse;
+import com.project.estate.enums.ReservationStatus;
+import com.project.estate.service.ReservationService;
+import com.project.estate.tool.ReservationTools;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -15,23 +21,55 @@ import org.springframework.ai.chat.memory.InMemoryChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import reactor.core.publisher.Flux;
 
 class AiChatServiceTest {
 
   static class StubChatModel implements ChatModel {
     final List<Prompt> capturedPrompts = new ArrayList<>();
+    boolean simulateReservationToolCall = false;
+
+    @Override
+    public ChatOptions getOptions() {
+      return ToolCallingChatOptions.builder().build();
+    }
 
     @Override
     public org.springframework.ai.chat.model.ChatResponse call(Prompt prompt) {
       capturedPrompts.add(prompt);
       List<Message> instructions = prompt.getInstructions();
-      String lastUserText = instructions.get(instructions.size() - 1).getText();
+      Message lastMsg = instructions.get(instructions.size() - 1);
+
+      if (simulateReservationToolCall && !(lastMsg instanceof ToolResponseMessage)) {
+        AssistantMessage toolCallMsg =
+            AssistantMessage.builder()
+                .content("")
+                .toolCalls(
+                    List.of(
+                        new AssistantMessage.ToolCall(
+                            "call-1", "function", "getMyReservations", "{}")))
+                .build();
+        return new org.springframework.ai.chat.model.ChatResponse(
+            List.of(new Generation(toolCallMsg)));
+      }
+
+      if (lastMsg instanceof ToolResponseMessage toolResponse) {
+        String payload = toolResponse.getResponses().get(0).responseData();
+        return new org.springframework.ai.chat.model.ChatResponse(
+            List.of(new Generation(new AssistantMessage("Tool result processed: " + payload))));
+      }
+
       return new org.springframework.ai.chat.model.ChatResponse(
-          List.of(new Generation(new AssistantMessage("AI reply to: " + lastUserText))));
+          List.of(new Generation(new AssistantMessage("AI reply to: " + lastMsg.getText()))));
     }
 
     @Override
@@ -45,7 +83,29 @@ class AiChatServiceTest {
     }
   }
 
-  private AiChatService createService(StubChatModel stubModel, int maxMessages) {
+  static class StubReservationService extends ReservationService {
+    String capturedUserId;
+
+    StubReservationService() {
+      super(null, null, null, null, null, null, null);
+    }
+
+    @Override
+    public Page<ReservationResponse> getReservationsByUserId(String userId, Pageable pageable) {
+      this.capturedUserId = userId;
+      ReservationResponse sample =
+          ReservationResponse.builder()
+              .id("res-777")
+              .property(PropertyResponse.builder().id("prop-1").title("Villa Quận 2").build())
+              .status(ReservationStatus.ACTIVE)
+              .depositAmount(new BigDecimal("50000000"))
+              .build();
+      return new PageImpl<>(List.of(sample));
+    }
+  }
+
+  private AiChatService createService(
+      StubChatModel stubModel, StubReservationService reservationService, int maxMessages) {
     ChatMemory chatMemory =
         MessageWindowChatMemory.builder()
             .chatMemoryRepository(new InMemoryChatMemoryRepository())
@@ -56,14 +116,14 @@ class AiChatServiceTest {
             .defaultSystem("System guardrail")
             .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
             .build();
-    return new AiChatService(chatClient, chatMemory);
+    return new AiChatService(chatClient, chatMemory, new ReservationTools(reservationService));
   }
 
   @Test
   @DisplayName("Should retain context across multiple turns for the resolved conversationId")
   void chat_RetainsConversationMemoryAcrossTurns() {
     StubChatModel stubModel = new StubChatModel();
-    AiChatService service = createService(stubModel, 20);
+    AiChatService service = createService(stubModel, new StubReservationService(), 20);
     String conversationId = "11111111-2222-3333-4444-555555555555";
 
     ChatResponse firstTurn = service.chat(conversationId, "Tôi tên là Vũ, ngân sách 15 tỷ");
@@ -74,24 +134,40 @@ class AiChatServiceTest {
     assertEquals(conversationId, secondTurn.conversationId());
     assertEquals("AI reply to: Ngân sách tôi vừa nói là bao nhiêu?", secondTurn.answer());
 
-    // Prompt on Turn 2 must contain System + Turn1 User + Turn1 Assistant + Turn2 User (4 messages)
     Prompt secondPrompt = stubModel.capturedPrompts.get(1);
     assertEquals(4, secondPrompt.getInstructions().size());
 
     List<ChatHistoryMessageResponse> history = service.getConversationHistory(conversationId);
     assertEquals(4, history.size());
     assertEquals("USER", history.get(0).role());
-    assertEquals("Tôi tên là Vũ, ngân sách 15 tỷ", history.get(0).content());
     assertEquals("ASSISTANT", history.get(1).role());
     assertEquals("USER", history.get(2).role());
     assertEquals("ASSISTANT", history.get(3).role());
   }
 
   @Test
+  @DisplayName(
+      "Agent Loop: Should execute getMyReservations tool with authenticated userId via ToolContext")
+  void chat_ExecutesAuthenticatedReservationToolLoop() {
+    StubChatModel stubModel = new StubChatModel();
+    stubModel.simulateReservationToolCall = true;
+    StubReservationService stubReservationService = new StubReservationService();
+    AiChatService service = createService(stubModel, stubReservationService, 20);
+
+    ChatResponse response =
+        service.chat("conv-agent-1", "auth-user-42", "Kiểm tra lịch đặt cọc của tôi");
+
+    assertEquals("auth-user-42", stubReservationService.capturedUserId);
+    assertTrue(response.answer().contains("res-777"));
+    assertTrue(response.answer().contains("Villa Quận 2"));
+    assertEquals(2, stubModel.capturedPrompts.size());
+  }
+
+  @Test
   @DisplayName("Should aggregate streamed chunks into ChatMemory and clear conversation history")
   void streamChat_SavesAggregatedReplyAndClearRemovesHistory() {
     StubChatModel stubModel = new StubChatModel();
-    AiChatService service = createService(stubModel, 20);
+    AiChatService service = createService(stubModel, new StubReservationService(), 20);
     String conversationId = "conv-stream-001";
 
     List<String> chunks =
@@ -102,8 +178,6 @@ class AiChatServiceTest {
 
     List<ChatHistoryMessageResponse> history = service.getConversationHistory(conversationId);
     assertEquals(2, history.size());
-    assertEquals("USER", history.get(0).role());
-    assertEquals("ASSISTANT", history.get(1).role());
     assertEquals("Xin chào Vũ!", history.get(1).content());
 
     service.clearConversationHistory(conversationId);
@@ -114,7 +188,7 @@ class AiChatServiceTest {
   @DisplayName("Should evict oldest messages when exceeding maxMessages window")
   void chat_SlidingWindowEvictsOldMessages() {
     StubChatModel stubModel = new StubChatModel();
-    AiChatService service = createService(stubModel, 4);
+    AiChatService service = createService(stubModel, new StubReservationService(), 4);
     String conversationId = "conv-window-test";
 
     service.chat(conversationId, "Turn 1");

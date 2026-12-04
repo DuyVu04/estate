@@ -1,5 +1,6 @@
 package com.project.estate.config.ai;
 
+import com.project.estate.tool.PropertyTools;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
@@ -38,10 +39,12 @@ public class AiConfig {
 
   @Bean
   @Primary
-  public ChatClient chatClient(ChatClient.Builder builder, ChatMemory chatMemory) {
+  public ChatClient chatClient(
+      ChatClient.Builder builder, ChatMemory chatMemory, PropertyTools propertyTools) {
     return builder
         .clone()
         .defaultSystem(s -> s.text(guardrailResource).param("domain", aiProperties.domain()))
+        .defaultTools(propertyTools)
         .defaultAdvisors(
             MessageChatMemoryAdvisor.builder(chatMemory).build(), new SimpleLoggerAdvisor())
         .build();
@@ -49,8 +52,8 @@ public class AiConfig {
 
   /**
    * Stateless, deterministic ChatClient dedicated to Structured Output extraction (no chat memory,
-   * temperature 0.0, Qwen thinking disabled so JSON output is never polluted by {@code <think>}
-   * blocks).
+   * no tools, temperature 0.0, Qwen thinking disabled so JSON output is never polluted by {@code
+   * <think>} blocks).
    */
   @Bean("extractionChatClient")
   public ChatClient extractionChatClient(ChatClient.Builder builder) {

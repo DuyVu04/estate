@@ -2,9 +2,12 @@ package com.project.estate.service.ai;
 
 import com.project.estate.dto.response.ChatHistoryMessageResponse;
 import com.project.estate.dto.response.ChatResponse;
+import com.project.estate.tool.ReservationTools;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.stereotype.Service;
@@ -17,29 +20,38 @@ public class AiChatService {
 
   private final ChatClient chatClient;
   private final ChatMemory chatMemory;
+  private final ReservationTools reservationTools;
 
   public ChatResponse chat(String resolvedConversationId, String message) {
-    log.debug("Processing AI chat for conversationId={}", resolvedConversationId);
+    return chat(resolvedConversationId, null, message);
+  }
 
-    String answer =
-        chatClient
-            .prompt()
-            .user(message)
-            .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedConversationId))
-            .call()
-            .content();
+  public ChatResponse chat(
+      String resolvedConversationId, @Nullable String authenticatedUserId, String message) {
+    log.debug(
+        "Processing AI chat for conversationId={}, authenticated={}",
+        resolvedConversationId,
+        authenticatedUserId != null);
 
+    ChatClient.ChatClientRequestSpec requestSpec =
+        buildRequestSpec(resolvedConversationId, authenticatedUserId, message);
+
+    String answer = requestSpec.call().content();
     return ChatResponse.builder().conversationId(resolvedConversationId).answer(answer).build();
   }
 
   public Flux<String> streamChat(String resolvedConversationId, String message) {
-    log.debug("Processing AI streaming chat for conversationId={}", resolvedConversationId);
+    return streamChat(resolvedConversationId, null, message);
+  }
 
-    return chatClient
-        .prompt()
-        .user(message)
-        .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedConversationId))
-        .stream()
+  public Flux<String> streamChat(
+      String resolvedConversationId, @Nullable String authenticatedUserId, String message) {
+    log.debug(
+        "Processing AI streaming chat for conversationId={}, authenticated={}",
+        resolvedConversationId,
+        authenticatedUserId != null);
+
+    return buildRequestSpec(resolvedConversationId, authenticatedUserId, message).stream()
         .content();
   }
 
@@ -58,5 +70,22 @@ public class AiChatService {
     String trimmedId = conversationId.trim();
     log.info("Clearing AI chat memory for conversationId={}", trimmedId);
     chatMemory.clear(trimmedId);
+  }
+
+  private ChatClient.ChatClientRequestSpec buildRequestSpec(
+      String resolvedConversationId, @Nullable String authenticatedUserId, String message) {
+    ChatClient.ChatClientRequestSpec spec =
+        chatClient
+            .prompt()
+            .user(message)
+            .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedConversationId));
+
+    if (authenticatedUserId != null && !authenticatedUserId.isBlank()) {
+      spec =
+          spec.tools(reservationTools)
+              .toolContext(
+                  Map.of(ReservationTools.USER_ID_CONTEXT_KEY, authenticatedUserId.trim()));
+    }
+    return spec;
   }
 }
