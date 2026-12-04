@@ -2,11 +2,14 @@ package com.project.estate.exception;
 
 import com.project.estate.common.response.ApiResponse;
 import com.project.estate.enums.ErrorCode;
+import jakarta.validation.ConstraintViolationException;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.ai.retry.TransientAiException;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
@@ -15,6 +18,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.client.ResourceAccessException;
 
 @ControllerAdvice
 @RequiredArgsConstructor
@@ -58,6 +62,31 @@ public class GlobalExceptionHandler {
 
     return ResponseEntity.badRequest()
         .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, message, errors));
+  }
+
+  @ExceptionHandler(ConstraintViolationException.class)
+  public ResponseEntity<ApiResponse<Map<String, String>>> handleConstraintViolation(
+      ConstraintViolationException ex) {
+    Map<String, String> errors = new HashMap<>();
+    ex.getConstraintViolations()
+        .forEach(v -> errors.put(v.getPropertyPath().toString(), v.getMessage()));
+
+    log.warn("[CONSTRAINT_VIOLATION] {}", errors);
+    String message = resolveMessage(ErrorCode.VALIDATION_ERROR);
+    return ResponseEntity.badRequest()
+        .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, message, errors));
+  }
+
+  @ExceptionHandler({
+    TransientAiException.class,
+    NonTransientAiException.class,
+    ResourceAccessException.class
+  })
+  public ResponseEntity<ApiResponse<Void>> handleAiConnectivityException(RuntimeException ex) {
+    log.error("[AI_SERVICE_UNAVAILABLE] Upstream LLM invocation failed: {}", ex.getMessage());
+    String message = resolveMessage(ErrorCode.AI_SERVICE_UNAVAILABLE);
+    return ResponseEntity.status(ErrorCode.AI_SERVICE_UNAVAILABLE.getStatus())
+        .body(ApiResponse.error(ErrorCode.AI_SERVICE_UNAVAILABLE, message));
   }
 
   @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})

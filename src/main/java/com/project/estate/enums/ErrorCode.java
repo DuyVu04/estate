@@ -76,6 +76,13 @@ public enum ErrorCode {
       "Property is being processed by another user, please try again later.",
       HttpStatus.CONFLICT),
 
+  AI_SERVICE_UNAVAILABLE(
+      1600,
+      "AI assistant is temporarily unavailable. Please try again shortly.",
+      HttpStatus.SERVICE_UNAVAILABLE),
+
+  AI_INVALID_RESPONSE(1601, "AI assistant returned an invalid response.", HttpStatus.BAD_GATEWAY),
+
   INTERNAL_SERVER_ERROR(9999, "Internal server error", HttpStatus.INTERNAL_SERVER_ERROR);
 
   private final int code;

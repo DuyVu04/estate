@@ -1,5 +1,11 @@
 spring:
   ai:
+    retry:
+      max-attempts: 2
+      backoff:
+        initial-interval: 1000ms
+        multiplier: 2
+        max-interval: 3000ms
     chat:
       memory:
         repository:

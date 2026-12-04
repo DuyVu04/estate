@@ -4,9 +4,11 @@ import com.project.estate.common.response.ApiResponse;
 import com.project.estate.dto.request.ChatRequest;
 import com.project.estate.dto.response.ChatHistoryMessageResponse;
 import com.project.estate.dto.response.ChatResponse;
-import com.project.estate.service.AiChatService;
+import com.project.estate.service.ai.AiChatService;
+import com.project.estate.service.ai.ConversationIdResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -36,50 +38,83 @@ import reactor.core.publisher.Flux;
 public class ChatController {
 
   private final AiChatService aiChatService;
+  private final ConversationIdResolver conversationIdResolver;
 
   @PostMapping("/chat")
   @Operation(
       summary = "Chat with AI Assistant (POST)",
       description =
-          "Sends a message and retains conversation context in PostgreSQL. Generates a new UUID conversationId if omitted.")
-  public ApiResponse<ChatResponse> chatPost(@RequestBody @Valid ChatRequest request) {
-    return ApiResponse.success(aiChatService.chat(request.conversationId(), request.message()));
+          "Sends a message and retains conversation context in PostgreSQL. Automatically resolves conversationId via explicit param -> JWT userId -> cookie -> new UUID.")
+  public ApiResponse<ChatResponse> chatPost(
+      @RequestBody @Valid ChatRequest request,
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String resolvedId =
+        conversationIdResolver.resolve(request.conversationId(), httpRequest, httpResponse);
+    return ApiResponse.success(aiChatService.chat(resolvedId, request.message()));
   }
 
   @GetMapping("/chat")
   @Operation(
       summary = "Chat with AI Assistant (GET)",
       description =
-          "Quick query-param endpoint to chat and retain context in PostgreSQL using conversationId.")
+          "Quick query-param endpoint to chat and retain context in PostgreSQL with automatic conversationId resolution.")
   public ApiResponse<ChatResponse> chatGet(
       @RequestParam(defaultValue = "ThompBui Estates có những loại hình bất động sản nào?")
           String message,
       @RequestParam(required = false)
           @Size(max = 36, message = "Conversation ID must be at most 36 characters")
-          String conversationId) {
-    return ApiResponse.success(aiChatService.chat(conversationId, message));
+          String conversationId,
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
+    return ApiResponse.success(aiChatService.chat(resolvedId, message));
   }
 
   @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   @Operation(
       summary = "Stream AI Assistant response (SSE)",
       description =
-          "Streams tokens in real time while saving conversation history to PostgreSQL. Returns resolved conversationId in X-Conversation-Id header.")
+          "Streams tokens in real time while saving conversation history to PostgreSQL. Returns resolved conversationId in X-Conversation-Id header and Set-Cookie.")
   public Flux<String> stream(
       @RequestParam(defaultValue = "Giới thiệu ngắn gọn về sàn bất động sản ThompBui Estates")
           String message,
       @RequestParam(required = false)
           @Size(max = 36, message = "Conversation ID must be at most 36 characters")
           String conversationId,
-      HttpServletResponse response) {
-    String resolvedId = aiChatService.resolveConversationId(conversationId);
-    response.setHeader("X-Conversation-Id", resolvedId);
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
+    httpResponse.setHeader("X-Conversation-Id", resolvedId);
     return aiChatService.streamChat(resolvedId, message);
+  }
+
+  @GetMapping("/conversations/current/messages")
+  @Operation(
+      summary = "Get active conversation history",
+      description =
+          "Retrieves message history for the current JWT user or guest cookie without requiring an explicit conversationId.")
+  public ApiResponse<List<ChatHistoryMessageResponse>> getCurrentHistory(
+      HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+    String resolvedId = conversationIdResolver.resolve(null, httpRequest, httpResponse);
+    return ApiResponse.success(aiChatService.getConversationHistory(resolvedId));
+  }
+
+  @DeleteMapping("/conversations/current")
+  @Operation(
+      summary = "Clear active conversation history",
+      description =
+          "Clears message history for the current JWT user or guest cookie without requiring an explicit conversationId.")
+  public ApiResponse<Void> clearCurrentHistory(
+      HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
+    String resolvedId = conversationIdResolver.resolve(null, httpRequest, httpResponse);
+    aiChatService.clearConversationHistory(resolvedId);
+    return ApiResponse.success();
   }
 
   @GetMapping("/conversations/{conversationId}/messages")
   @Operation(
-      summary = "Get conversation history",
+      summary = "Get conversation history by ID",
       description =
           "Retrieves the active message window stored in PostgreSQL for the given conversationId.")
   public ApiResponse<List<ChatHistoryMessageResponse>> getHistory(
@@ -92,7 +127,7 @@ public class ChatController {
 
   @DeleteMapping("/conversations/{conversationId}")
   @Operation(
-      summary = "Clear conversation history",
+      summary = "Clear conversation history by ID",
       description = "Deletes all stored messages in PostgreSQL for the given conversationId.")
   public ApiResponse<Void> clearHistory(
       @PathVariable

@@ -1,9 +1,8 @@
-package com.project.estate.service;
+package com.project.estate.service.ai;
 
 import com.project.estate.dto.response.ChatHistoryMessageResponse;
 import com.project.estate.dto.response.ChatResponse;
 import java.util.List;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -19,36 +18,27 @@ public class AiChatService {
   private final ChatClient chatClient;
   private final ChatMemory chatMemory;
 
-  public String resolveConversationId(String conversationId) {
-    if (conversationId == null || conversationId.isBlank()) {
-      return UUID.randomUUID().toString();
-    }
-    return conversationId.trim();
-  }
-
-  public ChatResponse chat(String conversationId, String message) {
-    String resolvedId = resolveConversationId(conversationId);
-    log.debug("Processing AI chat for conversationId={}", resolvedId);
+  public ChatResponse chat(String resolvedConversationId, String message) {
+    log.debug("Processing AI chat for conversationId={}", resolvedConversationId);
 
     String answer =
         chatClient
             .prompt()
             .user(message)
-            .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedId))
+            .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedConversationId))
             .call()
             .content();
 
-    return ChatResponse.builder().conversationId(resolvedId).answer(answer).build();
+    return ChatResponse.builder().conversationId(resolvedConversationId).answer(answer).build();
   }
 
-  public Flux<String> streamChat(String conversationId, String message) {
-    String resolvedId = resolveConversationId(conversationId);
-    log.debug("Processing AI streaming chat for conversationId={}", resolvedId);
+  public Flux<String> streamChat(String resolvedConversationId, String message) {
+    log.debug("Processing AI streaming chat for conversationId={}", resolvedConversationId);
 
     return chatClient
         .prompt()
         .user(message)
-        .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedId))
+        .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, resolvedConversationId))
         .stream()
         .content();
   }

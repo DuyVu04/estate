@@ -1,4 +1,4 @@
-package com.project.estate.service;
+package com.project.estate.service.ai;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -60,21 +60,16 @@ class AiChatServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should auto-generate UUID conversationId when omitted and retain context across turns")
+  @DisplayName("Should retain context across multiple turns for the resolved conversationId")
   void chat_RetainsConversationMemoryAcrossTurns() {
     StubChatModel stubModel = new StubChatModel();
     AiChatService service = createService(stubModel, 20);
+    String conversationId = "11111111-2222-3333-4444-555555555555";
 
-    // Turn 1: omit conversationId -> generates 36-char UUID
-    ChatResponse firstTurn = service.chat(null, "Tôi tên là Vũ, ngân sách 15 tỷ");
-    String conversationId = firstTurn.conversationId();
-
-    assertNotNull(conversationId);
-    assertEquals(36, conversationId.length());
+    ChatResponse firstTurn = service.chat(conversationId, "Tôi tên là Vũ, ngân sách 15 tỷ");
+    assertEquals(conversationId, firstTurn.conversationId());
     assertEquals("AI reply to: Tôi tên là Vũ, ngân sách 15 tỷ", firstTurn.answer());
 
-    // Turn 2: pass same conversationId -> Advisor injects Turn 1 history into prompt
     ChatResponse secondTurn = service.chat(conversationId, "Ngân sách tôi vừa nói là bao nhiêu?");
     assertEquals(conversationId, secondTurn.conversationId());
     assertEquals("AI reply to: Ngân sách tôi vừa nói là bao nhiêu?", secondTurn.answer());
@@ -83,7 +78,6 @@ class AiChatServiceTest {
     Prompt secondPrompt = stubModel.capturedPrompts.get(1);
     assertEquals(4, secondPrompt.getInstructions().size());
 
-    // Stored history contains 4 messages (USER, ASSISTANT, USER, ASSISTANT)
     List<ChatHistoryMessageResponse> history = service.getConversationHistory(conversationId);
     assertEquals(4, history.size());
     assertEquals("USER", history.get(0).role());
@@ -125,7 +119,7 @@ class AiChatServiceTest {
 
     service.chat(conversationId, "Turn 1");
     service.chat(conversationId, "Turn 2");
-    service.chat(conversationId, "Turn 3"); // Total 6 messages -> window trims to latest 4
+    service.chat(conversationId, "Turn 3");
 
     List<ChatHistoryMessageResponse> history = service.getConversationHistory(conversationId);
     assertEquals(4, history.size());

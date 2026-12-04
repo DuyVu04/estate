@@ -1,4 +1,22 @@
 spring:
+  ai:
+    retry:
+      max-attempts: 2
+      backoff:
+        initial-interval: 1000ms
+        multiplier: 2
+        max-interval: 3000ms
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: never
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:qwen3:4b}
+          temperature: 0.7
   config:
     activate:
       on-profile: dev
@@ -59,6 +77,18 @@ openapi:
     api-docs: estate-service
 
 app:
+  ai:
+    domain: "Bất động sản (Real Estate) và sàn giao dịch ThompBui Estates"
+    memory:
+      max-messages: 20
+    conversation-cookie:
+      name: ai_conversation_id
+      max-age: 30d
+    rag:
+      top-k: 4
+      similarity-threshold: 0.6
+    mcp:
+      api-key: ${MCP_API_KEY:change-me}
   rate-limit:
     login:
       max-attempts: 5
