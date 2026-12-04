@@ -34,7 +34,7 @@ import reactor.core.publisher.Flux;
 @Tag(
     name = "AI Assistant",
     description =
-        "Endpoints for ThompBui Estates AI Consultant with PostgreSQL persistent chat memory and Tool Calling")
+        "Endpoints for ThompBui Estates AI Consultant with PostgreSQL persistent chat memory, Tool Calling, and Policy RAG")
 public class ChatController {
 
   private final AiChatService aiChatService;
@@ -72,6 +72,42 @@ public class ChatController {
     String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
     String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
     return ApiResponse.success(aiChatService.chat(resolvedId, authenticatedUserId, message));
+  }
+
+  @PostMapping("/knowledge/ask")
+  @Operation(
+      summary = "Ask Policy & Legal RAG Assistant (POST)",
+      description =
+          "Answers questions about deposit rules, legal procedures, taxes, and buying workflows grounded in ThompBui Estates policy documents via Modular RAG + pgvector.")
+  public ApiResponse<ChatResponse> askKnowledgePost(
+      @RequestBody @Valid ChatRequest request,
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String resolvedId =
+        conversationIdResolver.resolve(request.conversationId(), httpRequest, httpResponse);
+    String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
+    return ApiResponse.success(
+        aiChatService.askKnowledge(resolvedId, authenticatedUserId, request.message()));
+  }
+
+  @GetMapping("/knowledge/ask")
+  @Operation(
+      summary = "Ask Policy & Legal RAG Assistant (GET)",
+      description = "Quick query-param endpoint for policy and legal RAG Q&A.")
+  public ApiResponse<ChatResponse> askKnowledgeGet(
+      @RequestParam
+          @NotBlank(message = "Question must not be blank")
+          @Size(max = 500, message = "Question must be at most 500 characters")
+          String message,
+      @RequestParam(required = false)
+          @Size(max = 36, message = "Conversation ID must be at most 36 characters")
+          String conversationId,
+      HttpServletRequest httpRequest,
+      HttpServletResponse httpResponse) {
+    String resolvedId = conversationIdResolver.resolve(conversationId, httpRequest, httpResponse);
+    String authenticatedUserId = conversationIdResolver.getAuthenticatedUserId().orElse(null);
+    return ApiResponse.success(
+        aiChatService.askKnowledge(resolvedId, authenticatedUserId, message));
   }
 
   @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

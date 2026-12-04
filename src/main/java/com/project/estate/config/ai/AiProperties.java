@@ -21,7 +21,7 @@ public record AiProperties(
       conversationCookie = new ConversationCookie("ai_conversation_id", Duration.ofDays(30));
     }
     if (rag == null) {
-      rag = new Rag(4, 0.6);
+      rag = new Rag(4, 0.55, false);
     }
     if (mcp == null) {
       mcp = new Mcp("change-me");
@@ -47,13 +47,13 @@ public record AiProperties(
     }
   }
 
-  public record Rag(int topK, double similarityThreshold) {
+  public record Rag(int topK, double similarityThreshold, boolean autoIngestOnStartup) {
     public Rag {
       if (topK <= 0) {
         topK = 4;
       }
       if (similarityThreshold < 0.0 || similarityThreshold > 1.0) {
-        similarityThreshold = 0.6;
+        similarityThreshold = 0.55;
       }
     }
   }

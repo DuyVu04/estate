@@ -7,13 +7,16 @@ import com.project.estate.entity.Property;
 import com.project.estate.entity.PropertyImage;
 import com.project.estate.enums.ErrorCode;
 import com.project.estate.enums.PropertyStatus;
+import com.project.estate.event.PropertyChangedEvent;
 import com.project.estate.exception.AppException;
 import com.project.estate.mapper.PropertyMapper;
 import com.project.estate.repository.PropertyRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -21,13 +24,32 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class PropertyService {
 
   private final PropertyRepository propertyRepository;
   private final PropertyMapper propertyMapper;
   private final MinioService minioService;
+  @Nullable private final ApplicationEventPublisher eventPublisher;
+
+  public PropertyService(
+      PropertyRepository propertyRepository,
+      PropertyMapper propertyMapper,
+      MinioService minioService) {
+    this(propertyRepository, propertyMapper, minioService, null);
+  }
+
+  @Autowired
+  public PropertyService(
+      PropertyRepository propertyRepository,
+      PropertyMapper propertyMapper,
+      MinioService minioService,
+      @Nullable ApplicationEventPublisher eventPublisher) {
+    this.propertyRepository = propertyRepository;
+    this.propertyMapper = propertyMapper;
+    this.minioService = minioService;
+    this.eventPublisher = eventPublisher;
+  }
 
   /** Create a new property Sets default status to AVAILABLE and persists images */
   @Transactional
@@ -49,8 +71,9 @@ public class PropertyService {
       }
     }
 
-    propertyRepository.save(property);
-    return propertyMapper.toPropertyResponse(property);
+    Property saved = propertyRepository.save(property);
+    publishPropertyChanged(saved.getId(), PropertyChangedEvent.ChangeType.UPSERT);
+    return propertyMapper.toPropertyResponse(saved);
   }
 
   /** Get property by ID - Cached in Redis (key: property_detail::{id}) */
@@ -99,6 +122,7 @@ public class PropertyService {
     }
 
     Property updatedProperty = propertyRepository.save(property);
+    publishPropertyChanged(updatedProperty.getId(), PropertyChangedEvent.ChangeType.UPSERT);
     log.info("Property updated successfully with ID: {}", updatedProperty.getId());
 
     return propertyMapper.toPropertyResponse(updatedProperty);
@@ -115,6 +139,7 @@ public class PropertyService {
 
     property.setStatus(newStatus);
     Property saved = propertyRepository.save(property);
+    publishPropertyChanged(saved.getId(), PropertyChangedEvent.ChangeType.UPSERT);
     log.info("Property status updated to {} for ID: {}", newStatus, id);
     return propertyMapper.toPropertyResponse(saved);
   }
@@ -135,6 +160,7 @@ public class PropertyService {
     }
 
     propertyRepository.delete(property);
+    publishPropertyChanged(id, PropertyChangedEvent.ChangeType.DELETE);
     log.info("Property deleted successfully with ID: {}", id);
   }
 
@@ -144,5 +170,11 @@ public class PropertyService {
     return propertyRepository
         .findAll(specification, pageable)
         .map(propertyMapper::toPropertyResponse);
+  }
+
+  private void publishPropertyChanged(String propertyId, PropertyChangedEvent.ChangeType type) {
+    if (eventPublisher != null && propertyId != null) {
+      eventPublisher.publishEvent(new PropertyChangedEvent(propertyId, type));
+    }
   }
 }

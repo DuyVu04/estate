@@ -89,6 +89,8 @@ public class SecurityConfig {
             auth ->
                 auth.requestMatchers("/v1/auth/**")
                     .permitAll()
+                    .requestMatchers("/v1/ai/admin/**")
+                    .hasRole("ADMIN")
                     .requestMatchers("/v1/ai/**")
                     .permitAll()
                     // Public endpoints for browsing and searching properties without login

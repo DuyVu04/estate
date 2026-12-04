@@ -11,6 +11,12 @@ spring:
         repository:
           jdbc:
             initialize-schema: never
+    vectorstore:
+      pgvector:
+        initialize-schema: false
+        dimensions: 768
+        distance-type: COSINE_DISTANCE
+        index-type: HNSW
   config:
     activate:
       on-profile: test

@@ -1,5 +1,7 @@
 package com.project.estate.config.ai;
 
+import com.project.estate.service.ai.KnowledgeIngestionService;
+import com.project.estate.service.ai.PropertyDocumentMapper;
 import com.project.estate.tool.PropertyTools;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.client.ChatClient;
@@ -9,6 +11,11 @@ import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.rag.generation.augmentation.ContextualQueryAugmenter;
+import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -46,7 +53,36 @@ public class AiConfig {
         .defaultSystem(s -> s.text(guardrailResource).param("domain", aiProperties.domain()))
         .defaultTools(propertyTools)
         .defaultAdvisors(
-            MessageChatMemoryAdvisor.builder(chatMemory).build(), new SimpleLoggerAdvisor())
+            MessageChatMemoryAdvisor.builder(chatMemory).order(0).build(),
+            new SimpleLoggerAdvisor())
+        .build();
+  }
+
+  /**
+   * Modular RAG Advisor strictly scoped to internal policy/legal documents ({@code source_type ==
+   * 'policy'}). Applied per-request on knowledge Q&A endpoints after {@code
+   * MessageChatMemoryAdvisor}.
+   */
+  @Bean("policyRagAdvisor")
+  public RetrievalAugmentationAdvisor policyRagAdvisor(VectorStore vectorStore) {
+    FilterExpressionBuilder filterBuilder = new FilterExpressionBuilder();
+    VectorStoreDocumentRetriever retriever =
+        VectorStoreDocumentRetriever.builder()
+            .vectorStore(vectorStore)
+            .topK(aiProperties.rag().topK())
+            .similarityThreshold(aiProperties.rag().similarityThreshold())
+            .filterExpression(
+                filterBuilder
+                    .eq(
+                        PropertyDocumentMapper.SOURCE_TYPE_KEY,
+                        KnowledgeIngestionService.SOURCE_TYPE_POLICY)
+                    .build())
+            .build();
+
+    return RetrievalAugmentationAdvisor.builder()
+        .documentRetriever(retriever)
+        .queryAugmenter(ContextualQueryAugmenter.builder().allowEmptyContext(true).build())
+        .order(10)
         .build();
   }
 

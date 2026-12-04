@@ -5,22 +5,41 @@ import com.project.estate.dto.response.ChatResponse;
 import com.project.estate.tool.ReservationTools;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AiChatService {
 
   private final ChatClient chatClient;
   private final ChatMemory chatMemory;
   private final ReservationTools reservationTools;
+  @Nullable private final RetrievalAugmentationAdvisor policyRagAdvisor;
+
+  public AiChatService(
+      ChatClient chatClient, ChatMemory chatMemory, ReservationTools reservationTools) {
+    this(chatClient, chatMemory, reservationTools, null);
+  }
+
+  @Autowired
+  public AiChatService(
+      ChatClient chatClient,
+      ChatMemory chatMemory,
+      ReservationTools reservationTools,
+      @Nullable @Qualifier("policyRagAdvisor") RetrievalAugmentationAdvisor policyRagAdvisor) {
+    this.chatClient = chatClient;
+    this.chatMemory = chatMemory;
+    this.reservationTools = reservationTools;
+    this.policyRagAdvisor = policyRagAdvisor;
+  }
 
   public ChatResponse chat(String resolvedConversationId, String message) {
     return chat(resolvedConversationId, null, message);
@@ -35,6 +54,20 @@ public class AiChatService {
 
     ChatClient.ChatClientRequestSpec requestSpec =
         buildRequestSpec(resolvedConversationId, authenticatedUserId, message);
+
+    String answer = requestSpec.call().content();
+    return ChatResponse.builder().conversationId(resolvedConversationId).answer(answer).build();
+  }
+
+  public ChatResponse askKnowledge(
+      String resolvedConversationId, @Nullable String authenticatedUserId, String question) {
+    log.debug("Processing AI policy RAG query for conversationId={}", resolvedConversationId);
+
+    ChatClient.ChatClientRequestSpec requestSpec =
+        buildRequestSpec(resolvedConversationId, authenticatedUserId, question);
+    if (policyRagAdvisor != null) {
+      requestSpec = requestSpec.advisors(policyRagAdvisor);
+    }
 
     String answer = requestSpec.call().content();
     return ChatResponse.builder().conversationId(resolvedConversationId).answer(answer).build();
