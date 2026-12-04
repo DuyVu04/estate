@@ -47,6 +47,7 @@ public class SecurityConfig {
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
     configuration.setAllowedHeaders(
         List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"));
+    configuration.setExposedHeaders(List.of("X-Conversation-Id"));
     configuration.setAllowCredentials(true);
     configuration.setMaxAge(3600L);
 
@@ -87,6 +88,8 @@ public class SecurityConfig {
         .authorizeHttpRequests(
             auth ->
                 auth.requestMatchers("/v1/auth/**")
+                    .permitAll()
+                    .requestMatchers("/v1/ai/**")
                     .permitAll()
                     // Public endpoints for browsing and searching properties without login
                     .requestMatchers(HttpMethod.GET, "/v1/properties", "/v1/properties/**")

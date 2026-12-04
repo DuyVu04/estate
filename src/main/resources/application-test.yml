@@ -1,4 +1,10 @@
 spring:
+  ai:
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: never
   config:
     activate:
       on-profile: test
@@ -63,6 +69,9 @@ openapi:
     api-docs: estate-service
 
 app:
+  ai:
+    memory:
+      max-messages: 20
   rate-limit:
     login:
       max-attempts: 5
