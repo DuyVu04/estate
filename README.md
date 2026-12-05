@@ -274,3 +274,19 @@ Cơ sở dữ liệu được quản lý tự động theo lịch sử các scri
 - **`V7`**: Khởi tạo bảng thanh toán `payments` kèm ràng buộc lũy thừa `payments.idempotency_key`.
 - **`V8` ➔ `V10`**: Bổ sung số tiền cọc, phân quyền mặc định và bổ sung index tối ưu truy vấn.
 - **`V11` ➔ `V14`**: Nâng cấp và dọn dẹp các tính năng embedding cũ, tinh gọn lược đồ dữ liệu thuần túy cho bài toán giao dịch bất động sản.
+- **`V15`**: Khởi tạo bảng lưu trữ ngữ cảnh hội thoại AI bền vững `SPRING_AI_CHAT_MEMORY` (`JdbcChatMemoryRepository`).
+- **`V16`**: Khởi tạo bảng Vector Store `vector_store` (`768` chiều) kèm HNSW Cosine Index cho hệ thống Modular RAG & Semantic Search.
+
+---
+
+## 🧠 Hệ Sinh Thái Trí Tuệ Nhân Tạo (Spring AI 2.0.1)
+
+Hệ thống tích hợp đầy đủ các thành phần AI cấp doanh nghiệp trên nền tảng **Spring AI 2.0.1**, **Ollama (`qwen3:4b` & `nomic-embed-text`)** và **PostgreSQL `pgvector`**:
+- **Domain-Guarded Chat & Real-time SSE Streaming (`/v1/ai/chat`, `/v1/ai/stream`)**: Chatbot tư vấn chuyên biệt bất động sản với `SimpleLoggerAdvisor` và cấu hình fail-fast retry.
+- **Persistent Chat Memory (`SPRING_AI_CHAT_MEMORY`)**: Lưu trữ cửa sổ hội thoại bền vững trên PostgreSQL qua `JdbcChatMemoryRepository`, tự động nhận diện người dùng theo chuỗi ưu tiên `Explicit ID ➔ JWT User ID ➔ HttpOnly Cookie ➔ UUID`.
+- **Structured Output Smart Search (`/v1/ai/properties/search`)**: Chuyển đổi truy vấn ngôn ngữ tự nhiên tiếng Việt thành `PropertySearchCriteria` (tắt thinking, hậu kiểm `normalized()`) kết hợp `JpaSpecificationExecutor`.
+- **Tool Calling & Secure AI Agent (`PropertyTools`, `ReservationTools`)**: Tự động tra cứu giỏ hàng và kiểm tra đơn đặt chỗ cá nhân an toàn qua `ToolContext` (chống Prompt Injection / IDOR).
+- **Modular RAG & Semantic Property Search (`/v1/ai/knowledge/ask`, `/v1/ai/properties/semantic-search`)**: Pipeline ETL đọc tài liệu Markdown bằng `MarkdownDocumentReader` + `TokenTextSplitter`, đồng bộ vector bất động sản bất đồng bộ (`AFTER_COMMIT` + `@Async`) vào bảng `vector_store` (`768` chiều, HNSW Cosine).
+- **Model Context Protocol Server (`/api/mcp`)**: Cung cấp cổng `Streamable HTTP` chuẩn MCP tái sử dụng `PropertyTools`, bảo vệ bằng `McpApiKeyFilter` (so sánh khóa constant-time chống Timing Attack).
+
+*(Tài liệu giải thích kiến trúc chi tiết từng file dành cho nhà phát triển lưu cục bộ tại `docs/SPRING_AI_MODULE_GUIDE.md`).*
