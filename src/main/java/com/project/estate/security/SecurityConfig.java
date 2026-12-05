@@ -31,6 +31,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
   private final JwtAuthenticationFilter jwtAuthenticationFilter;
+  private final McpApiKeyFilter mcpApiKeyFilter;
   private final CustomUserDetailsService customUserDetailsService;
   private final CustomAuthenticationEntryPoint authenticationEntryPoint;
   private final CustomAccessDeniedHandler accessDeniedHandler;
@@ -43,11 +44,20 @@ public class SecurityConfig {
             "http://localhost:3000",
             "http://localhost:8080",
             "http://localhost:3001",
-            "http://127.0.0.1:3000"));
+            "http://127.0.0.1:3000",
+            "http://localhost:6274",
+            "http://127.0.0.1:6274"));
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
     configuration.setAllowedHeaders(
-        List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin"));
-    configuration.setExposedHeaders(List.of("X-Conversation-Id"));
+        List.of(
+            "Authorization",
+            "Content-Type",
+            "X-Requested-With",
+            "Accept",
+            "Origin",
+            McpApiKeyFilter.MCP_API_KEY_HEADER,
+            "Mcp-Session-Id"));
+    configuration.setExposedHeaders(List.of("X-Conversation-Id", "Mcp-Session-Id"));
     configuration.setAllowCredentials(true);
     configuration.setMaxAge(3600L);
 
@@ -93,6 +103,9 @@ public class SecurityConfig {
                     .hasRole("ADMIN")
                     .requestMatchers("/v1/ai/**")
                     .permitAll()
+                    // MCP endpoint is guarded upstream by McpApiKeyFilter
+                    .requestMatchers("/mcp", "/mcp/**")
+                    .permitAll()
                     // Public endpoints for browsing and searching properties without login
                     .requestMatchers(HttpMethod.GET, "/v1/properties", "/v1/properties/**")
                     .permitAll()
@@ -112,7 +125,8 @@ public class SecurityConfig {
             ex ->
                 ex.authenticationEntryPoint(authenticationEntryPoint)
                     .accessDeniedHandler(accessDeniedHandler))
-        .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(mcpApiKeyFilter, JwtAuthenticationFilter.class);
 
     return http.build();
   }

@@ -24,6 +24,14 @@ spring:
         dimensions: 768
         distance-type: COSINE_DISTANCE
         index-type: HNSW
+    mcp:
+      server:
+        name: thompbui-estates-mcp
+        version: 1.0.0
+        protocol: STREAMABLE
+        instructions: "Read-only MCP server for searching and checking live real estate listings in ThompBui Estates."
+        streamable-http:
+          mcp-endpoint: /mcp
   config:
     activate:
       on-profile: dev

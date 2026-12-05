@@ -17,6 +17,9 @@ spring:
         dimensions: 768
         distance-type: COSINE_DISTANCE
         index-type: HNSW
+    mcp:
+      server:
+        enabled: false
   config:
     activate:
       on-profile: test

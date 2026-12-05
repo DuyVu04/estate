@@ -30,6 +30,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
   private final TokenBlacklistService tokenBlacklistService;
 
   @Override
+  protected boolean shouldNotFilter(HttpServletRequest request) {
+    return com.project.estate.security.McpApiKeyFilter.isMcpPath(request);
+  }
+
+  @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {

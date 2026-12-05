@@ -17,6 +17,13 @@ spring:
         dimensions: 768
         distance-type: COSINE_DISTANCE
         index-type: HNSW
+    mcp:
+      server:
+        name: thompbui-estates-mcp
+        version: 1.0.0
+        protocol: STREAMABLE
+        streamable-http:
+          mcp-endpoint: /mcp
   config:
     activate:
       on-profile: prod
